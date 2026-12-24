@@ -30,6 +30,7 @@ public sealed class Scoring(Weights rules) : ISkillGapService
 
     public static Decision Eligibility(Requirement r, Rights rights)
     {
+        // Check both English and Chinese wording when assessing work eligibility.
         var noSponsor = Regex.IsMatch(r.Quote, @"no (?:visa )?sponsor|(?:cannot|can't|unable to|do not|won't|without) (?:provide )?(?:visa )?sponsor|sponsorship (?:is )?not (?:available|provided)|不提供.{0,5}担保", RegexOptions.IgnoreCase);
         var work = Regex.IsMatch(r.Quote, @"right[s]? to work|work rights|eligible to work|工作权", RegexOptions.IgnoreCase);
         var special = Regex.IsMatch(r.Quote, @"citizen|permanent residen|unrestricted|公民|永居", RegexOptions.IgnoreCase);

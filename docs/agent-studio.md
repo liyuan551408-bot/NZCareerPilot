@@ -1,37 +1,37 @@
-# Career Agent · 多角色任务和长期记忆
+# Career Agent tasks and long-term memory
 
-登录 [Agent](http://localhost:5173/agent)。Chat 保留现有即时问答与单轮四次工具调用。Tasks 用于需要规划、分步执行和复核的目标。Memory 管理跨会话可复用的偏好。三者的历史分别保存，删除聊天不会删除任务或记忆。
+Open [Agent](http://localhost:5173/agent). Chat handles immediate questions with up to four tool calls per turn. Tasks plans, executes and reviews longer goals. Memory stores reusable preferences. Each has separate history, so deleting a chat leaves tasks and notes intact.
 
-## 使用示例
+## Example workflow
 
-1. 在 Memory 输入“我想在奥克兰做混合办公的软件开发工作”。可直接保存，或点击 Extract preferences 让模型提取原文片段，核对后点击 Save note。系统只接受输入中实际存在的片段。
-2. 在新会话的 Memory 中输入“我的工作地点偏好”，点击 Semantic search。pgvector 在同一账号、服务商、嵌入模型和维度中按余弦距离返回最近三条。结果可能不相关，请自行核对。点击 Attach note 选择最多三条，再选择 Use in chat 或 Use in task。
-3. 在 Tasks 输入“列出已保存的岗位，然后查看第一个岗位的技能差距”。按需选择岗位和简历版本。点击 Start with Zhipu 前核对当前模型、任务目标、附带记忆和执行次数。计划单独建立，不继承最近聊天记录。
-4. 可以离开页面后再返回 Tasks 查看结果。Waiting 表示需要选择资料、建立知识库、完成匹配或确认操作。处理后点击 Continue after review。继续不会自动授权发送岗位或简历。系统按当前账户重新读取可验证的结果，无法核实的操作会保留待核实标记。
-5. 可取消运行中、排队中或等待人工操作的任务。已经提交给外部模型的请求无法撤回。失败时可从当前步骤重试，结束后能删除任务历史。Forget 删除记忆及对应向量，无法撤回模型已收到的内容，也不改写历史回答。
+1. In Memory, enter "I prefer hybrid software development jobs in Auckland". Save it directly or choose Extract preferences, review the excerpts and select Save note. Only exact excerpts qualify.
+2. In a new conversation, search Memory for "my preferred work location" using Semantic search. pgvector returns the three closest notes by cosine distance for the same account, provider, embedding model and dimensions. Check relevance. Use Attach note for up to three notes, then Use in chat or Use in task.
+3. In Tasks, enter "List my saved jobs and show skill gaps for the first one". Select a job and CV version if needed. Check the model, goal, notes and run count before choosing Start with Zhipu. Plans start without recent chat history.
+4. Return to Tasks later to check progress. Waiting means you need to select records, build an index, complete a match or confirm an action. Choose Continue after review when ready. CV and job sharing still require consent. The server checks results against current account records and flags unverifiable actions.
+5. Cancel queued, active or waiting tasks. Retry failed steps or delete finished task history. Forget removes a note and its vector. Past replies remain unchanged and submitted requests cannot be recalled.
 
-## 运行方式
+## Execution and scheduling
 
-- 五个角色使用同一个已配置模型和独立的请求上下文，按顺序协作。规划者生成 1–6 个步骤。招聘、证据分析和求职辅导角色根据分工处理步骤。Semantic Kernel 调用已有工具，CareerAdvice 仅生成通用指导。复核者查看目标、计划、工具状态、结果数量和人工确认情况，必要时增加不同的补救步骤。
-- 复核限两次补救，每轮最多八步。复核能检查任务覆盖和执行状态，不能核实简历内容真伪。任务记录仅保留业务引用和状态，查看原始记录时由前端经登录接口重新获取。记录删除或筛选条件变化会影响历史卡片的可用性。
-- 默认一次。可选共三轮或七轮，首次立即入队，下次在上轮复核后 24 小时入队执行。每次调用及重试都可能产生费用。每个账号最多五个未结束任务。只在 ASP.NET Core API 运行且数据库与模型可用时推进。停机期间不执行，重启后继续到期工作。
-- 每次领取一个步骤，使用 PostgreSQL FOR UPDATE SKIP LOCKED、三分钟租约、版本号和租约令牌防止旧结果覆盖新状态。单步执行预算 100 秒，临时故障最多尝试三次。崩溃后未提交的模型请求可能重发。不会自动投递、发送邮件或跳过人工数据授权。
-- agent_runs 与 agent_memories 使用私有 schema、按所有者隔离的 RLS，禁止 anon 与 authenticated 直接访问。工作进程先领取任务编号与所属账号，再用该账号的独立服务上下文执行。服务商或模型不匹配、附件记忆删除或选择失效时拒绝继续，绝不自动改用其他模型。
+- Five roles share a model and use separate request contexts in sequence. The planner proposes one to six steps. Recruiting, evidence analysis and coaching roles handle their respective steps. Semantic Kernel invokes the tools. CareerAdvice gives general guidance only. The reviewer considers the goal, plan, tool states, counts and confirmations before adding a different corrective step if needed.
+- Each run permits two corrective steps and eight steps overall. Review checks coverage and execution status. It cannot verify CV claims. Task records keep references and states. The client retrieves original records through authenticated endpoints. Deletions or changed filters can affect past cards.
+- Choose one run by default or schedule three or seven. The first queues immediately and each subsequent run queues 24 hours after the previous review. Calls and retries may incur charges. Each account can have five unfinished tasks. Work requires the API, database and model to be available. Overdue tasks resume after restart.
+- Workers claim one step at a time using PostgreSQL FOR UPDATE SKIP LOCKED, a three-minute lease, a revision and a lease token. These prevent stale writes. Each step has 100 seconds and up to three attempts for transient errors. A crash may cause a request to repeat. Workers cannot apply, email or bypass consent.
+- The private agent_runs and agent_memories tables use owner-scoped RLS and block direct anon and authenticated access. Workers claim the task ID and owner before creating a separate service context for that account. Provider or model changes, deleted notes and invalid selections stop processing. There is no automatic model switch.
 
-## 接口
+## API
 
-均需登录，路径前缀为 /api/v1/agent。
+Sign in and use the /api/v1/agent prefix.
 
-| 接口 | 功能 |
+| Endpoint | Purpose |
 | --- | --- |
-| GET studio | 当前模型信息，不返回密钥 |
-| GET / POST memory | 列出、保存记忆 |
-| POST memory/extract | 提取原文偏好候选 |
-| POST memory/search | 语义召回 |
-| DELETE memory/{id} | 删除记忆与向量 |
-| GET / POST runs | 查看任务、提交目标 |
-| POST runs/{id} | 按版本继续或重试 |
-| POST runs/{id}/cancel | 停止后续执行 |
-| DELETE runs/{id} | 删除已结束的任务 |
+| GET studio | Read model settings without keys |
+| GET / POST memory | List or save notes |
+| POST memory/extract | Extract candidate preferences verbatim |
+| POST memory/search | Search by meaning |
+| DELETE memory/{id} | Delete a note and vector |
+| GET / POST runs | List tasks or submit a goal |
+| POST runs/{id} | Continue or retry with a revision |
+| POST runs/{id}/cancel | Stop further work |
+| DELETE runs/{id} | Delete a finished task |
 
-部署前应用 AgentStudio 迁移。使用 dotnet test 运行本地验证。设置 CAREERPILOT_STUDIO_TEST=1 后启用 LiveStudioMemoryAndPlans，使用智谱、PostgreSQL 和合成数据，测试结束回滚。补救、取消、租约超时和延后调度采用可控响应或数据库时间条件验证，无需等待多日。前端在 frontend 内运行 npm.cmd test -- -g "agent studio"。
+Apply AgentStudio before deployment. Run `dotnet test` locally. Set CAREERPILOT_STUDIO_TEST=1 to run LiveStudioMemoryAndPlans with Zhipu, PostgreSQL and synthetic data in a rolled-back transaction. Controlled responses and database timestamps test recovery, cancellation, lease expiry and scheduling without waiting several days. In frontend, run `npm.cmd test -- -g "agent studio"`.

@@ -1,107 +1,107 @@
-# 开发记录
+# Development log
 
-## 2026-12-22 · 手动管理岗位
+## 2026-12-22 - Manual job management
 
-已创建 .NET 10 解决方案，完成岗位增删改查、联合筛选和健康检查。5 个单元测试与 2 个 HTTP 集成测试通过。
+The .NET 10 solution supports creating, reading, updating, deleting and filtering jobs and checking service health. Five unit tests and two HTTP integration tests passed.
 
-## 跟踪一次修改请求
+## Trace an update request
 
-1. 在 Api 的 JobsController.Update 设置断点。ASP.NET Core 把 JSON 绑定到 JobRequest，客户端无法通过这个 DTO 直接修改创建时间。
-2. 进入 Application 的 JobService.Update。依赖注入提供 IJobRepository，业务代码通过接口读取原岗位。
-3. 进入 Domain 的 JobPosting 构造函数。decimal? 用 null 表示薪资未公开，零仍是有效值。校验失败时会抛出异常，保存操作不会执行。
-4. Revise 使用 C# record 的 with 表达式复制已通过校验的数据，并保留原岗位的 ID 和创建时间。private init 限制了外部代码对这两个属性的赋值。
-5. Infrastructure 的 JobRepository 通过 SaveChangesAsync 写回 PostgreSQL。仓储和 CareerDbContext 都按 HTTP 请求创建，AsNoTracking 让读取的原记录与更新对象不会在同一个上下文中重复跟踪。
+1. Set a breakpoint in JobsController.Update in the API project. ASP.NET Core binds JSON to JobRequest. The DTO excludes creation time from client edits.
+2. Step into JobService.Update in Application. Dependency injection supplies IJobRepository to retrieve the existing job.
+3. Inspect the JobPosting constructor in Domain. A nullable decimal represents an undisclosed salary with null. Zero remains valid. Validation exceptions stop the save.
+4. Revise uses a C# record with expression to copy validated values while retaining the ID and creation time. Private init accessors restrict assignments to those properties.
+5. JobRepository in Infrastructure writes to PostgreSQL through SaveChangesAsync. The repository and CareerDbContext are request-scoped. AsNoTracking prevents the original and revised objects from competing for tracking in one context.
 
-## 动手练习
+## Exercise
 
-在 JobsApiTests.cs 中增加一个用例，先创建有薪资范围的岗位，再用 PUT 提交不含薪资的请求。通过 GET 验证两个薪资字段都变为 null，且创建时间未变。运行 `dotnet test --filter JobsApiTests` 检查结果。
+In JobsApiTests.cs, create a job with a salary range. Send a PUT request without salary fields, then GET the job. Verify both values are null and the creation time is unchanged. Run `dotnet test --filter JobsApiTests`.
 
-## 2026-12-22 · PostgreSQL 持久化
+## 2026-12-22 - PostgreSQL persistence
 
-InitialJobs 已通过 Supabase SQL 应用到 careerpilot 架构，版本记录保存在 __EFMigrationsHistory。岗位表和迁移记录均启用 RLS，匿名用户不可访问。迁移使用 Supabase 预设角色 anon 和 authenticated。SourceType 固定为 Manual，尚未支持其他来源。
+Supabase SQL applied InitialJobs to the careerpilot schema. __EFMigrationsHistory records the version. Both tables use RLS and block anonymous access. The migration uses the Supabase anon and authenticated roles. At this stage SourceType was fixed to Manual.
 
-使用 `dotnet tool restore` 恢复 EF CLI。运行 `dotnet ef migrations has-pending-model-changes --project backend/src/NZCareerPilot.Infrastructure --startup-project backend/src/NZCareerPilot.Api` 检查模型是否与迁移一致。
+Restore the EF CLI with `dotnet tool restore`. Check for model drift with `dotnet ef migrations has-pending-model-changes --project backend/src/NZCareerPilot.Infrastructure --startup-project backend/src/NZCareerPilot.Api`.
 
-已通过云端 SQL 验证读写及薪资约束。本机 API 也已通过以下实测，使用真实的 Supabase PostgreSQL，测试岗位为临时虚构数据。
+Cloud SQL checks covered reads, writes and salary constraints. The local API used temporary fictional jobs in Supabase PostgreSQL for these checks.
 
-1. 数据库健康检查通过。通过 POST 创建岗位，停止 API 进程并重新启动，按原 ID 读回相同的标题和薪资下限。
-2. 使用小写关键词和大写地点片段联合筛选，正确返回该岗位。
-3. 修改薪资上限后重新读取，确认创建时间没有变化。将下限改为高于上限的值，接口返回 400，原下限保持不变。
-4. 删除测试岗位返回 204，再次查询返回 404。数据库健康检查仍正常。
+1. Check database health, POST a job, restart the API and retrieve the same title and salary minimum by ID.
+2. Combine a lowercase keyword with an uppercase location fragment and verify the result.
+3. Update the maximum and confirm the creation time is unchanged. A minimum above the maximum returned 400 and preserved the previous value.
+4. Deletion returned 204. Fetching the deleted job returned 404. Database health remained good.
 
-上述实测在启用认证前完成。
+These checks preceded authentication.
 
-## 2026-12-22 · Supabase Auth 与岗位归属
+## 2026-12-22 - Supabase Auth and job ownership
 
-JobOwnership 迁移已应用。迁移时岗位表为空。owner_id 必填并引用 auth.users，删除账号会级联删除其岗位。个人显示名存储在 Supabase 用户元数据中，不参与授权。
+JobOwnership ran on an empty jobs table. The required owner_id references auth.users. Account deletion cascades to jobs. Display names live in Supabase user metadata and grant no permissions.
 
-从 Authentication.cs 的 OnTokenValidated 开始阅读，跟踪 sub 如何通过请求作用域中的 ICurrentUser 传给 JobService 和 CareerDbContext。HasQueryFilter 自动限制查询范围，IsConcurrencyToken 让更新和删除的条件也包含原始 owner_id。当前开发连接使用 postgres 时可绕过 RLS，应用层过滤仍然必要。上线前应配置受限数据库角色和相应的用户上下文，并启用 HTTPS。
+Follow sub from OnTokenValidated in Authentication.cs through request-scoped ICurrentUser to JobService and CareerDbContext. HasQueryFilter scopes reads. IsConcurrencyToken includes the original owner_id in updates and deletes. The development postgres connection can bypass RLS, so application filters remain necessary. Configure a restricted role, user context and HTTPS before launch.
 
-5 个单元测试和 5 个集成测试通过。集成测试使用临时 ES256 签名和两个不同的用户 ID，验证了跨用户请求及客户端伪造 ownerId 的处理。云端已核实外键、RLS 和策略，实际 API 已验证未登录返回 401。真实邮箱确认、登录、资料更新及登录后的云端岗位读写待验证，步骤见 README。
+Five unit tests and five integration tests passed. Temporary ES256 signatures and two identities covered cross-account requests and forged ownerId values. Cloud checks verified foreign keys, RLS and policies. The live API returned 401 without credentials. Email confirmation, sign-in, profile changes and authenticated cloud job operations were pending at this milestone. See the README.
 
-练习：在 AuthenticationTests.cs 中给 RejectsUntrustedIdentities 添加一个 sub 为全零 GUID 的用例，运行 `dotnet test --filter RejectsUntrustedIdentities`，再找出拒绝该令牌的代码。
+Exercise - Add an all-zero GUID sub to RejectsUntrustedIdentities in AuthenticationTests.cs. Run `dotnet test --filter RejectsUntrustedIdentities` and locate the rejection.
 
-## Phase 2 · Task 2.2 · React 工程初始化
+## Phase 2, task 2.2 - React setup
 
-frontend 使用 Vite、React、严格模式 TypeScript 和 Tailwind CSS。开发服务器将 /api 和 /health 代理至本机 5144 端口。临时连接检查页使用真实健康检查，浏览器测试单独模拟数据库不可用和恢复。下一步为 Task 2.3，统一主题和设计令牌。
+The frontend uses Vite, React, strict TypeScript and Tailwind CSS. The development server proxies /api and /health to port 5144. A temporary connection page called real health endpoints. Browser tests simulated database failure and recovery. Task 2.3 covered theming and design tokens.
 
-练习：打开浏览器的 Network 面板，点击 Check again，观察两个健康检查请求。对照 vite.config.ts 理解为何浏览器请求的是 5173 端口，而 API 运行在 5144 端口。
+Exercise - On the original connection page, select Check again in the browser Network panel and inspect both requests. Read vite.config.ts to explain why the browser uses 5173 while the API listens on 5144.
 
-## Phase 2 · Tasks 2.3–2.14 · 全栈求职工作区
+## Phase 2, tasks 2.3-2.14 - Job search workspace
 
-登录和注册页已取代临时检查页。应用提供邮箱确认引导、令牌刷新、资料编辑、Dashboard、岗位列表和看板。AI 匹配和 Career Agent 仍待后续阶段开发。启动和测试命令见 [前端说明](../frontend/README.md)。
+Registration and sign-in replaced the temporary page. This phase added email confirmation guidance, token refresh, profile editing, Dashboard, job lists and the board. Matching and Career Agent followed later. See [frontend setup](../frontend/README.md).
 
-### 从一次拖拽理解数据流
+### Follow a drag operation
 
-1. Jobs.tsx 中的 Motion 拖拽手柄和状态下拉菜单调用同一个 mutation。TanStack Query 暂存旧值并提前显示新状态。请求失败时恢复旧值，最后重新请求统计和动态。
-2. api.ts 负责携带令牌、合并并发刷新请求和验证 JSON。退出后清除内存会话和查询缓存。
-3. ApplicationsController 校验枚举，ApplicationTracker 通过 CareerDbContext 的用户过滤器查找记录。状态更新与活动记录共用一次 SaveChangesAsync，updated_at 用于发现并发写入。
-4. ApplicationTracking 迁移为每个岗位建立一条投递记录，并保留状态变化历史。Dashboard 的进度统计按当前阶段计算，不等于历史累计投递量。
+1. The Motion handle and status menu in Jobs.tsx call one mutation. TanStack Query preserves the old value, displays an optimistic update, restores it on failure and refreshes statistics and activity.
+2. api.ts attaches tokens, combines concurrent refreshes and validates JSON. Signing out clears the in-memory session and query cache.
+3. ApplicationsController validates the enum. ApplicationTracker uses the CareerDbContext user filter. One SaveChangesAsync writes the status and activity. updated_at detects concurrent changes.
+4. ApplicationTracking creates one application per job and keeps its status history. Dashboard counts current stages separately from cumulative applications.
 
-### 验证边界
+### Verification scope
 
-后端测试覆盖身份隔离和状态写入，另启用 PostgreSQL 只读测试验证实际查询。浏览器测试在隔离环境下模拟接口，覆盖注册、会话、岗位 CRUD、拖拽、冲突回退和无障碍扫描。未发送真实注册邮件，也未用真实用户完成认证后的全链路写入。正式部署前还需要验证 Supabase 邮箱回跳地址、真实账号登录和受限数据库角色。
+Backend tests covered isolation and status changes. A PostgreSQL read-only test exercised real queries. Isolated browser fixtures covered registration, sessions, job operations, dragging, conflict recovery and accessibility. This phase sent no registration emails and performed no authenticated end-to-end writes with real users. Remaining deployment checks included Supabase email redirects, real sign-in and a restricted database role.
 
-## Phase 3 · 简历版本库与文本校对
+## Phase 3 - CV versions and review
 
-已完成 CVs 页面、上传和版本历史、原文与结构化内容对照、校对保存及级联删除。DocumentReader 处理文件格式，ResumeParser 按标题提取四类文本，ResumeLibrary 负责用户范围内的版本持久化。每个版本独立保留原文，修订校对内容不改变原文件提取结果。尚未建立向量索引或岗位匹配模型。
+CVs added uploads, history, side-by-side review, saving and cascading deletion. DocumentReader handles formats, ResumeParser extracts four sections by heading and ResumeLibrary persists versions by owner. Each version retains its source text independently of edits. Vector search and matching came later.
 
-浏览器流程使用独立接口测试数据，ASP.NET Core 测试使用生成的 PDF、DOCX 和隔离数据库。PostgreSQL 只读测试验证实际数据库中的列表和版本查询。未使用私人简历或在云端写入测试简历。
+Browser tests used isolated API data. ASP.NET Core tests used generated PDFs, DOCX files and an isolated database. PostgreSQL read-only tests covered lists and versions. No private CVs or cloud CV writes were involved.
 
-练习：在 ResumeParser 中增加一种你常用的英文简历标题，再为它编写一个不依赖数据库的测试。验证新标题后的段落归属，确认遇到下一个标题时能正确结束。
+Exercise - Add an English heading to ResumeParser and write a database-independent test. Check where its paragraphs go and verify the next heading ends the section.
 
-## Phase 3 · 可选 AI 校对
+## Phase 3 - Optional AI review
 
-OpenAiResumeExtractor 使用 Responses API 严格 JSON Schema，只请求原文行号。ResumeExtractionController 依次检查同意、版本所有权、服务配置和输入长度。预览不会写数据库。浏览器支持逐项比较、应用到草稿和独立保存。没有密钥时保留原有手动流程。
+OpenAiResumeExtractor requests line numbers through a strict Responses API JSON Schema. ResumeExtractionController checks consent, ownership, configuration and length. Preview leaves the database unchanged. Users compare suggestions, apply selected fields to a draft and save separately. Manual review remains available without a key.
 
-测试使用隔离的 HTTP 处理器，验证拒绝越权请求、未确认时不调用模型、预览不覆盖数据库及异常输出拦截。没有进行真实 OpenAI 调用。下一项验证是用已配置的开发密钥和非敏感测试文本检查实际模型输出。
+Isolated HTTP handlers tested access denial, consent, preview isolation and invalid output. Live OpenAI checks with a development key and synthetic text remained pending.
 
-## Phase 3 · 智谱 GLM-4-Flash 接入
+## Phase 3 - Zhipu GLM-4-Flash
 
-默认提供方改为 Zhipu，模型为 glm-4-flash。两种服务商共用 LineResumeExtractor 校验行号。前端提交确认时必须同时回传配置中的 provider 和 model，避免服务商切换时沿用旧授权。使用生成的中英文 DOCX、测试身份和隔离数据库完成真实智谱请求，四类内容均通过断言。OpenAI 路径仍使用模拟响应验证。
+Zhipu glm-4-flash became the default. Both providers share LineResumeExtractor validation. Confirmation must echo the configured provider and model to prevent stale consent. A live Zhipu test used a generated bilingual DOCX, test identity and isolated database. All four sections passed. OpenAI used mock responses.
 
-## Phase 4 · 简历知识库与语义检索
+## Phase 4 - CV knowledge and semantic search
 
-已应用 ResumeKnowledge 和 KnowledgePolicyIndexes。向量模型使用智谱 embedding-3，1024 维。问答由 glm-4-flash 选择证据，服务端按原文返回引用。简历校对变化立即清理旧索引，重新索引需用户确认。架构图和接口详见[知识库说明](knowledge.md)。
+ResumeKnowledge and KnowledgePolicyIndexes added Zhipu embedding-3 with 1,024 dimensions. glm-4-flash selects evidence and the server returns source quotes. Edits invalidate the index and rebuilding requires consent. See [Architecture and endpoints](knowledge.md).
 
-真实智谱和 PostgreSQL 测试使用合成 PDF、DOCX 和回滚事务，覆盖中英文检索、无证据拒答、用户隔离、取消、缓存、重新授权、校对后建索引及删除清理。浏览器检查使用测试接口，覆盖 375px 深色及 1440px 浅色视图。OpenAI 未进行真实调用。后续可扩充多语言检索评测集，持续评估相关性。未开发岗位匹配和 Agent。
+Live Zhipu and PostgreSQL tests used synthetic PDFs, DOCX files and rolled-back transactions. Coverage included bilingual retrieval, missing evidence, isolation, cancellation, caching, renewed consent, reindexing after edits and deletion. Browser fixtures covered 375px dark and 1440px light views. OpenAI remained untested live. Further multilingual relevance testing was recommended. Matching and the agent followed later.
 
-## Phase 5 · AI 岗位匹配与技能差距
+## Phase 5 - Job matching and skill gaps
 
-JobMatching 迁移建立五张启用 RLS 的私有表。岗位详情提供 Analyze Match 和 Match history。后台按简历版本检索 RAG 证据，使用可配置的 C# 规则评分。工作权、最低工作年限和执业条件单独核对。求职信采用独立授权、模型选择证据和模板组装，支持保存、编辑和复制。未添加 Agent 调度或自动投递。
+JobMatching added five private RLS tables, Analyze Match and Match history. Background work retrieves evidence by CV version and scores it using configurable C# rules. Eligibility, minimum experience and licensing receive separate checks. Letters use independent consent, model-selected evidence and templates. Users can save, edit and copy drafts. This phase excluded scheduling and automatic applications.
 
-已通过 22 个后端单元测试、36 个集成测试、3 个前端单元测试及 11 个 Playwright 场景。真实 PostgreSQL 与智谱验证使用合成数据和回滚事务，浏览器使用隔离接口夹具。最低经验提示调整后复跑了 22 个单元测试和 33 个非外部 AI 集成测试。OpenAI 未进行真实调用。使用说明见[岗位匹配](matching.md)。
+Tests passed across 22 backend unit tests, 36 integration tests, three frontend unit tests and 11 Playwright scenarios. Live PostgreSQL and Zhipu used synthetic records and rollback. Browser fixtures were isolated. After adjusting minimum experience prompts, 22 unit and 33 integration tests without external AI passed again. OpenAI remained untested live. See [Matching](matching.md).
 
-## Phase 6 · Career Agent
+## Phase 6 - Career Agent
 
-已应用 CareerAgent 迁移，接入 Semantic Kernel、七个受限工具、会话历史和独立操作授权。真实智谱与 PostgreSQL 使用合成数据完成多轮验证，事务回滚后两张会话表均无测试记录。通过 22 个后端单元测试、40 个集成测试、3 个前端单元测试和 14 个浏览器场景。旧版简历解析、RAG 和岗位匹配的三个外部 AI 测试本轮跳过。OpenAI 未实测。详见[使用说明](agent.md)。
+The CareerAgent migration introduced Semantic Kernel, seven restricted tools, thread history and separate action consent. Live Zhipu and PostgreSQL tests exercised multiple turns with synthetic data. Rollback left both thread tables clean. Results included 22 backend unit, 40 integration, three frontend unit and 14 browser tests. Three older external AI tests for CV parsing, retrieval and matching were skipped. OpenAI remained untested live. See the [agent guide](agent.md).
 
-## Phase 7–9 · 岗位发现、面试练习和求职计划
+## Phases 7-9 - Discovery, practice and planning
 
-已应用 CareerWorkspace 迁移，接入 Xero、Halter、Tracksuit 在 Ashby 发布的岗位。Discover 支持条件筛选和授权语义排序，Agent 增加六个工具。Practice 支持从匹配报告取题、逐题反馈与自评。Planner 按投递阶段生成任务，支持调整日期、跟进草稿和日历文件。完成本阶段的面试练习会更新对应任务。详见[开发与使用说明](career.md)。
+CareerWorkspace added Ashby jobs from Xero, Halter and Tracksuit. Discover supports filtering and optional semantic sorting. The agent gained six tools. Practice uses report questions, feedback and self-review. Planner creates stage tasks with adjustable dates, follow-up drafts and calendar exports. Finishing practice updates the current interview task. See the [career guide](career.md).
 
-最终验证通过 22 个后端单元测试、49 个集成测试、4 个前端单元测试及 17 个 Playwright 场景。首轮真实匹配拒绝了无效证据，加入一次受限重试及两条回归测试后，启用所有外部测试的全套验证通过。真实调用使用智谱和合成个人数据，浏览器使用独立接口夹具。OpenAI 未实测。
+The final run passed 22 backend unit, 49 integration, four frontend unit and 17 Playwright tests. The first live match rejected invalid evidence. One bounded retry and two regression tests were added before the full suite passed with external tests enabled. Live calls used Zhipu with synthetic personal data. Browser tests used isolated fixtures. OpenAI remained untested live.
 
-## Career Agent 扩展
+## Career Agent extensions
 
-AgentStudio 迁移已应用。任务分解、五个角色协作、复核补救、显式跨会话记忆和可恢复的后台执行见[任务与记忆](agent-studio.md)。全套回归通过 22 个后端单元测试、57 个集成测试、4 个前端单元测试和 20 个 Playwright 场景。继续任务时增加业务记录核对后，复跑 8 个 Agent 专项测试通过，含真实智谱与 PostgreSQL。最后调整浏览器截图操作后，前端构建和 3 个新增浏览器场景通过。日程测试验证入队、到期条件与取消，未进行连续多日实跑。OpenAI 未做真实调用。
+AgentStudio added task decomposition, five roles, review and recovery, explicit memory and resumable background work. See [Tasks and memory](agent-studio.md). Regression results included 22 backend unit, 57 integration, four frontend unit and 20 Playwright tests. After adding record checks on resume, eight agent tests passed again with live Zhipu and PostgreSQL. After screenshot updates, the frontend build and three new browser scenarios passed. Scheduling tests covered queuing, due times and cancellation without a continuous multi-day run. OpenAI remained untested live.

@@ -1,32 +1,32 @@
-# Phase 5 · 岗位匹配
+# Phase 5 - Job matching
 
-在 Jobs 打开已保存岗位，选择 Analyze Match。指定已经建立知识库的简历版本，可选填写 Work eligibility。预览发送范围后确认，离开页面后可以通过 Match history 继续查看。取消只能阻止后续处理，已经发出的请求无法撤回。
+Open a saved job and choose Analyze Match. Select an indexed CV version and optionally enter Work eligibility. Review the data to share and confirm. Return through Match history. Cancellation stops future processing but cannot recall submitted requests.
 
-## 如何读报告
+## Reading a report
 
-- 岗位名称、公司、地点来自已保存的岗位。模型提取技术、工作经历、项目、学历、职位类型及工作权要求。每项附岗位引文。没有提到的字段保留 Unknown。
-- 各维度查询最多 500 个字符，RAG 按当前用户和简历版本检索，合并去重后最多提供 12 段。点击技能或展开 Evidence 可核对章节、行号和原文。No Evidence 表示没有检索到支持性内容，可能遗漏实际具备的能力。
-- JobMatching 配置的默认权重依次为技术 40、工作 25、项目 20、学历 15。未提出要求的维度从分母剔除。必需和其他要求同时存在时各占 80% 和 20%。Matched、Partial、Transferable 分别计 100%、60%、30%，其他状态为零。没有可评分的维度时不生成数值。每份报告保留证据、规则快照和模型信息，重新解析可能产生不同分类。
-- 工作权独立评估。自报字段只在服务端比较，简历正文中的个人信息仍可能被分享。存在明确冲突或需要核实时不进入 Dashboard 推荐。以雇主要求和个人实际工作条件为准。
-- 模型选择匹配证据及面试侧重点，后端依据选项组织建议和学习步骤。Generate Cover Letter 需要独立确认。模型筛选直接支持的事实编号，服务端以英文模板和真实引用生成草稿。编辑、核对署名和所有事实后再使用，系统不会发送邮件或自动申请。
+- The saved job supplies the title, company and location. The model extracts technical, experience, project, education, job type and work eligibility requirements with supporting quotes. Unspecified fields stay Unknown.
+- Each category uses a query of up to 500 characters. Retrieval is scoped to the current user and CV version. Up to 12 distinct passages remain after merging. Select a skill or expand Evidence to check sections, lines and text. No Evidence means retrieval found no support. A relevant skill may still be present.
+- Default JobMatching weights are technical skills 40, experience 25, projects 20 and education 15. Categories without requirements drop out of the denominator. Required and other criteria receive 80% and 20% when both exist. Matched earns 100%, Partial 60%, Transferable 30% and other states zero. No scorable categories means no numeric score. Reports retain evidence, a rules snapshot and model details. Reprocessing may change classifications.
+- The server compares self-reported work eligibility separately. Personal information in the CV may still be shared. Conflicts or unresolved checks exclude the job from Dashboard recommendations. Confirm actual conditions with the employer.
+- The model selects evidence and interview topics. The API builds recommendations and learning steps. Generate Cover Letter needs separate approval. The model selects supported fact IDs and the server uses English templates and citations. Check facts and the signature before use. The system never emails or applies automatically.
 
-## API 与存储
+## API and storage
 
-所有接口位于 /api/v1，要求 JWT。通过 jobs/{id}/matches/preview 提交 versionId，核对 authorization，确认后传入 consentGiven=true 向 jobs/{id}/matches 提交任务。相同地址 GET 返回历史。后台任务有租约，临时错误最多尝试三次。
+All endpoints require a JWT and use /api/v1. Submit versionId to jobs/{id}/matches/preview, check authorization and send consentGiven=true to jobs/{id}/matches. GET on that path returns history. Background jobs use leases and allow three attempts for transient failures.
 
-| 路径 | 功能 |
+| Path | Purpose |
 |---|---|
-| jobs/{id}/analysis | GET 解析缓存，POST 授权解析 |
-| matches/{id} | GET 报告，DELETE 删除 |
-| matches/{id}/cancel | POST 取消 |
-| matches/{id}/evidence、skill-gaps、recommendations、interview-questions | GET 报告各部分 |
-| matches/recommended-jobs | GET 已完成报告排名，可选 versionId |
-| matches/{id}/cover-letters | GET 草稿，POST 独立授权生成，letterFor 必须等于报告 ID |
-| cover-letters/{id} | PUT 编辑，DELETE 删除 |
-| profile/work-eligibility | GET 查看，PUT 更新或将三项设为 null |
+| jobs/{id}/analysis | GET cached analysis or POST approval to analyse |
+| matches/{id} | GET or DELETE a report |
+| matches/{id}/cancel | POST cancellation |
+| matches/{id}/evidence, skill-gaps, recommendations, interview-questions | GET individual report sections |
+| matches/recommended-jobs | GET ranked completed reports, optionally by versionId |
+| matches/{id}/cover-letters | GET drafts or POST separate approval to generate one. letterFor must equal the report ID. |
+| cover-letters/{id} | PUT edits or DELETE a draft |
+| profile/work-eligibility | GET or PUT eligibility. Set all three fields to null to clear them. |
 
-EF 迁移 JobMatching 新增五张私有 RLS 表。调度器使用原连接领取任务元数据，业务读写使用事务内受限角色。岗位、校对内容或工作资格变更后，保留过期报告供历史查阅。删除岗位、简历或相应知识库会清除关联报告、证据和草稿。
+JobMatching adds five private tables with RLS. The scheduler claims metadata using the original connection. Business queries use a restricted role inside transactions. Changes to jobs, reviewed fields or eligibility leave outdated reports available for reference. Deleting a job, CV or associated index removes related reports, evidence and drafts.
 
-## 验证
+## Tests
 
-默认执行 dotnet test。开发库设置 CAREERPILOT_MATCH_TEST=1 后执行 dotnet test --filter LiveMatchingFromSyntheticCv，可用合成 DOCX、测试岗位和回滚事务验证真实数据库与智谱接口，可能产生 API 费用。前端在 frontend 目录执行 npm.cmd run lint、npm.cmd run build、npm.cmd run test:unit 和 npm.cmd test。浏览器测试夹具只用于测试。
+Run `dotnet test`. In development, set CAREERPILOT_MATCH_TEST=1 and run `dotnet test --filter LiveMatchingFromSyntheticCv` for live Zhipu and database checks using a synthetic DOCX, a test job and a rolled-back transaction. Charges may apply. In frontend run `npm.cmd run lint`, `npm.cmd run build`, `npm.cmd run test:unit` and `npm.cmd test`. Browser fixtures run only in tests.

@@ -1,16 +1,16 @@
 # NZ CareerPilot
 
-面向新西兰留学生的求职管理平台。Supabase Auth 管理邮箱账号，ASP.NET Core 验证 JWT，EF Core 按登录用户读写 Supabase PostgreSQL 中的岗位。以下 HTTP 示例仅限本机开发。
+NZ CareerPilot helps international students in New Zealand manage their job search. Supabase Auth handles email accounts, ASP.NET Core validates JWTs, and EF Core scopes access to jobs in Supabase PostgreSQL by user. Use the HTTP examples below only for local development.
 
-## 本地运行
+## Run locally
 
-前端见 [frontend 运行说明](frontend/README.md)。在下方后端启动后，另开终端进入 frontend 并运行 `npm.cmd ci` 和 `npm.cmd run dev`。
+Start the API first. In a second terminal, open the frontend directory and run `npm.cmd ci` followed by `npm.cmd run dev`. See the [frontend guide](frontend/README.md).
 
-在项目根目录使用 .NET 10 SDK。首次连接指定 Supabase 项目时，在本机运行 `./scripts/Connect-Supabase.ps1` 并在隐藏输入提示中输入数据库原始密码。默认角色为 postgres，可用 `-Role` 指定已授权的专用角色。脚本验证 CA 文件并设置 VerifyFull。连接串存入本机 .NET User Secrets，该存储不加密，仅供开发。也可通过环境变量 `ConnectionStrings__CareerPilot` 提供 Npgsql 格式的连接串。
+Install the .NET 10 SDK and work from the repository root. For the first connection, run `./scripts/Connect-Supabase.ps1` and enter the raw database password at the hidden prompt. The default role is postgres. Use `-Role` for a dedicated role with appropriate permissions. The script validates the CA file and enables VerifyFull. It saves the connection string in unencrypted .NET User Secrets for development. Alternatively, supply an Npgsql connection string through `ConnectionStrings__CareerPilot`.
 
-当前目标库已应用迁移至 HiringPortals。参见[多端账号、管理员配置和招聘流程](docs/portals.md)。
+The development database has migrations through HiringPortals. See [Accounts, administrator setup and hiring](docs/portals.md).
 
-默认测试使用 EF InMemory、临时签名密钥和模拟的 Auth 服务。设置环境变量 `CAREERPILOT_POSTGRES_TEST=1` 后运行 `dotnet test` 可额外执行 PostgreSQL 读取和事务回滚测试，需要配置连接。运行以下命令启动 API。
+The default tests use EF InMemory, temporary signing keys and a mock authentication service. To include PostgreSQL read and rollback tests, configure the connection and set `CAREERPILOT_POSTGRES_TEST=1` before running the tests.
 
 ```powershell
 dotnet build
@@ -18,19 +18,19 @@ dotnet test --no-build
 dotnet run --project backend/src/NZCareerPilot.Api
 ```
 
-## 注册与登录
+## Registration and sign-in
 
-在另一个 PowerShell 窗口从项目根目录运行。新账号执行 `$registration = .\scripts\Account.ps1 register`，这会向填写的邮箱发送确认邮件。完成邮箱确认后再登录。已有账号可直接登录。请使用个人账号密码，勿输入数据库密码。把登录结果赋给变量，避免令牌显示在终端。
+Open another PowerShell window at the repository root. For a new account, run `$registration = .\scripts\Account.ps1 register` and confirm your email before signing in. Existing users can sign in directly. Use your account password and keep the database password separate. Assign the result to a variable to keep tokens out of the terminal.
 
-| 方法 | 路径 | 请求与结果 |
+| Method | Endpoint | Request and response |
 | --- | --- | --- |
-| POST | /api/v1/auth/register | email、password，需确认邮箱时返回 202 |
-| POST | /api/v1/auth/login | email、password，返回 accessToken、refreshToken、expiresIn |
-| POST | /api/v1/auth/refresh | refreshToken，使用响应中的新令牌替换原令牌 |
-| GET | /api/v1/auth/me | 读取 id、email、displayName |
-| PUT | /api/v1/auth/me | 更新 displayName，最多 80 字符 |
+| POST | /api/v1/auth/register | Submit email and password. Returns 202 if email confirmation is required. |
+| POST | /api/v1/auth/login | Submit email and password to receive accessToken, refreshToken and expiresIn. |
+| POST | /api/v1/auth/refresh | Send refreshToken and replace both tokens with the returned values. |
+| GET | /api/v1/auth/me | Returns id, email, displayName, workspace, isAdmin and employerRegistration. |
+| PUT | /api/v1/auth/me | Update displayName, up to 80 characters. |
 
-个人资料和岗位请求需要 `Authorization: Bearer <accessToken>`。未登录或令牌失效返回 401。访问他人岗位与访问不存在的岗位均返回 404。以下测试岗位为虚构数据。
+Profile and job requests require `Authorization: Bearer <accessToken>`. Missing or expired credentials return 401. Jobs that do not exist or belong to another user return 404. Run this example with a job seeker account and fictional data.
 
 ```powershell
 $base = 'http://localhost:5144'
@@ -50,82 +50,82 @@ Invoke-RestMethod "$base/api/v1/jobs/$($job.id)" -Headers $headers
 Invoke-RestMethod "$base/api/v1/jobs/$($job.id)" -Headers $headers -Method Delete
 ```
 
-## 岗位 API
+## Jobs and application tracking
 
-每个岗位自动创建一条同 ID 的投递记录，初始状态为 Saved。新增岗位与投递记录在同一次保存中写入。删除岗位级联删除投递及动态。
+Creating a job also saves an application with the same ID and an initial status of Saved. Deleting the job removes its application and activity history.
 
-| 方法 | 路径 | 用途 |
+| Method | Endpoint | Purpose |
 | --- | --- | --- |
-| GET | /api/v1/applications | 返回当前用户的 jobId、status、updatedAt |
-| PATCH | /api/v1/applications/{jobId}/status | 提交 `{"status":"Applied"}`，支持 Saved、Applied、Interview、Offer、Rejected、Withdrawn |
-| GET | /api/v1/activities | 返回当前用户最新 20 条记录，包含 id、jobId、status、occurredAt |
+| GET | /api/v1/applications | List jobId, status and updatedAt for the current user. |
+| PATCH | /api/v1/applications/{jobId}/status | Send `{"status":"Applied"}`. Allowed values are Saved, Applied, Interview, Offer, Rejected and Withdrawn. |
+| GET | /api/v1/activities | Return the latest 20 events with id, jobId, status and occurredAt. |
 
-三个接口均要求登录。重复选择相同状态不会新增动态。无效状态返回 400，记录不存在或属于他人返回 404，并发更新冲突返回 409。
+All three endpoints require authentication. Repeating a status creates no event. Invalid statuses return 400, missing or inaccessible records return 404, and concurrent updates return 409.
 
-| 方法 | 路径 | 成功响应 |
+| Method | Endpoint | Success response |
 | --- | --- | --- |
-| POST | /api/v1/jobs | 201，返回岗位和 Location 响应头 |
-| GET | /api/v1/jobs | 200，按创建时间倒序排列 |
-| GET | /api/v1/jobs/{id} | 200，返回岗位 |
-| PUT | /api/v1/jobs/{id} | 200，完整替换可编辑字段 |
-| DELETE | /api/v1/jobs/{id} | 204，无响应体 |
+| POST | /api/v1/jobs | 201 with the job and a Location header |
+| GET | /api/v1/jobs | 200 with the newest jobs first |
+| GET | /api/v1/jobs/{id} | 200 with the job |
+| PUT | /api/v1/jobs/{id} | 200 after replacing all editable fields |
+| DELETE | /api/v1/jobs/{id} | 204 with an empty body |
 
-列表支持 keyword 匹配标题、公司或描述，location 匹配地点。两个条件同时生效，均忽略大小写并支持部分匹配。
+Use keyword to search the title, company or description and location to filter by place. Both filters support case-insensitive partial matches and apply together.
 
-POST 和 PUT 均要求 title、company、location、description 为非空白文本。salaryMin 和 salaryMax 可分别省略，填写时必须非负且下限不得超过上限。PUT 省略的薪资字段会清空。服务端生成 id、createdAt 和 sourceType。输入不合法返回 400，目标不存在返回 404。
+POST and PUT require nonblank title, company, location and description. Both salaryMin and salaryMax are optional and must be nonnegative when supplied. The minimum cannot exceed the maximum. PUT clears omitted salary fields. The server generates id, createdAt and sourceType. Invalid input returns 400 and missing jobs return 404.
 
-[开发记录与练习](docs/progress.md)
+[Development notes and exercises](docs/progress.md)
 
-## Phase 3 · 简历管理与文本解析
+## Phase 3 - CV management and text extraction
 
-登录后打开 [My CVs](http://localhost:5173/resumes)。Upload CV 创建独立简历，New version 在同一简历下追加版本。上传后先对照提取原文，再编辑 Education、Work experience、Projects 和 Technical skills，点击 Save review 保存。切换版本或离开前请先保存。删除整份简历将同时删除所有版本。
+Sign in and open [My CVs](http://localhost:5173/resumes). Choose Upload CV for a separate CV or New version to append a revision. Compare the extracted text with Education, Work experience, Projects and Technical skills. Select Save review before leaving or switching versions. Deleting a CV removes all versions.
 
-后端接受字段名为 file 的 multipart/form-data，限制 5 MiB、提取文本 100,000 字符、PDF 30 页和 DOCX 主文档 XML 4 MB。PDF 采用 PdfPig 按内容顺序提取，DOCX 读取正文 XML。标题匹配支持常见中英文标题，不保证复杂双栏或非标准标题的识别准确性。图片不做 OCR。仅存文件名、原文、校对字段和版本元数据，不保留二进制原件。普通上传和手动校对不调用 AI。
+Upload a multipart/form-data field named file. Limits are 5 MiB per upload, 100,000 extracted characters, 30 PDF pages and 4 MB of main DOCX XML. PdfPig reads PDFs in content order. DOCX extraction reads the document body XML. The parser recognises common English and Chinese headings. Check unusual headings and multi-column layouts manually. Images receive no OCR. Storage includes the filename, text, reviewed fields and version metadata only. Upload and manual review run locally without AI.
 
-| 方法 | 路径 | 用途 |
+| Method | Endpoint | Purpose |
 | --- | --- | --- |
-| GET | /api/v1/resumes | 当前账号的简历列表 |
-| POST | /api/v1/resumes | 上传并自动解析首版 |
-| POST | /api/v1/resumes/{id}/versions | 追加并自动解析新版 |
-| GET | /api/v1/resumes/{id}/versions | 按版本倒序查看历史 |
-| GET | /api/v1/resume-versions/{id} | 查看提取原文及校对结果 |
-| PUT | /api/v1/resume-versions/{id}/review | 替换 education、experience、projects、skills 四个校对字段 |
-| DELETE | /api/v1/resumes/{id} | 永久删除该简历和所有版本 |
+| GET | /api/v1/resumes | List CVs for the current account. |
+| POST | /api/v1/resumes | Upload and parse the first version. |
+| POST | /api/v1/resumes/{id}/versions | Append and parse a version. |
+| GET | /api/v1/resumes/{id}/versions | List versions from newest to oldest. |
+| GET | /api/v1/resume-versions/{id} | Read extracted and reviewed text. |
+| PUT | /api/v1/resume-versions/{id}/review | Replace education, experience, projects and skills. |
+| DELETE | /api/v1/resumes/{id} | Permanently delete the CV and all versions. |
 
-需要 Bearer 令牌。访问他人的记录返回 404。解析失败返回 422。ResumeLibrary 迁移已应用到 Supabase，表在 careerpilot 架构中。部署到公网前应为不可信文档解析配置独立进程、CPU 和内存预算，并完成真实账号验证。
+These endpoints require a bearer token. Other users' records return 404 and parsing failures return 422. The ResumeLibrary migration created the tables in the careerpilot schema on Supabase. Before public deployment, isolate untrusted document parsing in a separate process, set CPU and memory limits and test with real accounts.
 
 
-## 岗位匹配与技能差距
+## Job matching and skill gaps
 
-在 Jobs 打开岗位，选择 Analyze Match，指定已建知识库的简历版本。Match history 提供历史报告和可编辑的求职信草稿。详见[评分、权限与测试](docs/matching.md)。
+Open a job in Jobs, choose Analyze Match and select an indexed CV version. Match history contains previous reports and editable cover letter drafts. See [Scoring, permissions and tests](docs/matching.md).
 
-## 简历知识库
+## CV knowledge base
 
-进入 CVs，打开简历版本并选择 Knowledge Base。先查看分块，再确认是否分享给指定服务商。Search passages 只发送问题，Ask AI 还会分享相关片段。使用和部署详情见[知识库说明](docs/knowledge.md)。
+Open a CV version and select Knowledge Base. Preview the passages before sharing them with the named provider. Search passages sends the question only. Ask AI also shares relevant passages. See the [knowledge base guide](docs/knowledge.md).
 
-## 可选 AI 简历校对
+## Optional AI review
 
-默认使用智谱 Zhipu 的 glm-4-flash。后端读取 Zhipu:ApiKey 或环境变量 ZHIPU_API_KEY。模型名由 Zhipu:Model 指定。前端不能设置密钥、请求目标或模型。缺少密钥时仍可使用本地解析和手动校对。服务商调用失败不会自动改用其他服务商。
+The default provider is Zhipu with glm-4-flash. The API reads Zhipu:ApiKey or ZHIPU_API_KEY and uses Zhipu:Model. The frontend cannot configure credentials, endpoints or models. Local parsing and manual review work without a key. A provider failure never triggers an automatic switch.
 
-如需改用 OpenAI，设置后端环境变量 AI__Provider=OpenAI，配置 OPENAI_API_KEY 或运行 ./scripts/Connect-OpenAI.ps1。脚本使用开发环境的 .NET User Secrets，文件未加密。OpenAI 的默认模型为 gpt-5.4-mini，可用 OpenAI__Model 覆盖。更改环境变量后重启后端。勿把密钥放进前端或提交到仓库。
+To use OpenAI, set AI__Provider=OpenAI on the server and configure OPENAI_API_KEY or run ./scripts/Connect-OpenAI.ps1. The script uses unencrypted .NET User Secrets for development. Override the default gpt-5.4-mini with OpenAI__Model. Restart the API after changing environment variables. Keep keys out of the frontend and version control.
 
-在 CVs 中打开一个版本，选择 AI review，核对目标服务商、模型和原文。点击 Send text to Zhipu 才会把该版本的提取文本按行编号后发送，包括可能存在的联系方式。不会发送原文件、文件名字段或手动校对结果。请求可能产生费用。关闭预览无法撤回已发送的请求。
+Open a version in CVs, select AI review and check the provider, model and text. Send text to Zhipu shares numbered lines of extracted text, which may include contact details. The original file, filename field and manual edits stay private. Charges may apply. Closing the preview cannot recall a request.
 
-- GET /api/v1/resume-versions/parsing 返回 available、provider 和 model。available 仅表示已配置密钥。
-- POST /api/v1/resume-versions/{id}/parsing 接收 {"consent":true,"provider":"Zhipu","model":"glm-4-flash"}。必须与当前配置一致，否则返回 409，需重新打开确认框。需要登录和版本所有权，每用户每实例每分钟最多五次，原文限 30,000 字符。
-- 模型按教育、工作、项目、技能返回行号。服务端拒绝越界、重复、空结果和无效结构，从原文重建建议。请核对后勾选替换项。Apply selected to draft 只修改草稿，Save review 才会保存。
-- 默认测试不会向模型发送请求。设置 CAREERPILOT_ZHIPU_TEST=1 后运行 dotnet test --filter LiveGlm4FlashReviewsSyntheticCv 可用生成的中英文测试文档验证实际调用，该测试使用隔离数据库。
+- GET /api/v1/resume-versions/parsing returns available, provider and model. Availability indicates only that a key is configured.
+- POST /api/v1/resume-versions/{id}/parsing accepts `{"consent":true,"provider":"Zhipu","model":"glm-4-flash"}`. A configuration mismatch returns 409. Reopen the confirmation dialog. The caller must own the version. Each API instance allows five requests per user per minute and up to 30,000 characters per request.
+- The model returns line numbers for education, experience, projects and skills. The server rejects malformed, empty, duplicate or out-of-range results and reconstructs suggestions from the source. Review the replacements and choose Apply selected to draft. Select Save review to persist changes.
+- Default tests make no model calls. Set CAREERPILOT_ZHIPU_TEST=1 and run `dotnet test --filter LiveGlm4FlashReviewsSyntheticCv` for a live test with a synthetic bilingual document and an isolated database.
 
-接口说明见[智谱 JSON 模式](https://docs.bigmodel.cn/cn/guide/capabilities/struct-output)和 [OpenAI Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)。
+See [Zhipu JSON mode](https://docs.bigmodel.cn/cn/guide/capabilities/struct-output) and [OpenAI Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs).
 
-## Phase 6 · Career Agent
+## Phase 6 - Career Agent
 
-登录后进入 [Agent](http://localhost:5173/agent)。工具范围、对话存储、授权与验证见[使用说明](docs/agent.md)。
+Sign in and open [Agent](http://localhost:5173/agent). See the [agent guide](docs/agent.md) for tools, conversation storage, consent and tests.
 
-## Phase 7–9
+## Phase 7-9
 
-进入 [Discover](http://localhost:5173/discover) 发现岗位，使用 [Practice](http://localhost:5173/practice) 练习面试，在 [Planner](http://localhost:5173/planner) 管理阶段任务和提醒。数据来源、模型授权和测试见[使用说明](docs/career.md)。
+Use [Discover](http://localhost:5173/discover) to find jobs, [Practice](http://localhost:5173/practice) for interviews and [Planner](http://localhost:5173/planner) for tasks and reminders. See [Data sources, model consent and testing](docs/career.md).
 
-## Career Agent 扩展
+## Career Agent extensions
 
-打开 [Agent](http://localhost:5173/agent)，在 Tasks 运行多角色计划，在 Memory 保存、检索和选择跨会话偏好。授权、调度、成本和测试见[详细说明](docs/agent-studio.md)。
+Open [Agent](http://localhost:5173/agent). Use Tasks to run plans with multiple roles and Memory to save, search and select preferences across conversations. See [Consent, scheduling, costs and tests](docs/agent-studio.md).

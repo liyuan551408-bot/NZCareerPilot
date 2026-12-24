@@ -21,6 +21,7 @@ public interface IResumeLibrary
 
 public static class ResumeParser
 {
+    // Map English and Chinese CV headings to the same review fields.
     private static readonly Dictionary<string, string> Headings = new(StringComparer.OrdinalIgnoreCase)
     {
         ["education"]="education", ["qualifications"]="education", ["academic background"]="education",

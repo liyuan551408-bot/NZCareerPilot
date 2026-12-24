@@ -11,6 +11,7 @@ public static class Chunker
 {
     public static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
+    // Match contact labels and section headings in both English and Chinese.
     private static readonly Regex Contact = new(
         @"@|https?://|www\.|linkedin\.com|(?:\+?\d[\s().-]*){9,}|^(?:address|phone|email|mobile|地址|电话|邮箱)\s*[:：]",
         RegexOptions.IgnoreCase | RegexOptions.NonBacktracking);

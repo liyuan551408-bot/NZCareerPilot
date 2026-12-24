@@ -84,6 +84,7 @@ public sealed class MatchAi(KnowledgeAi ai)
             else if (required && !list[prior].Required) list[prior] = new(prior + 1, kind, term, quote, offset, true);
         }
         // Preserve explicit work restrictions even if the extractor skipped them.
+        // Keep Chinese sentence boundaries when extracting work eligibility clauses.
         foreach (Match clause in Regex.Matches(job.Description, @"[^.!?。\n]+"))
         {
             var text = clause.Value.Trim();
